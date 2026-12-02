@@ -297,6 +297,9 @@ private struct VoiceTurnView: View {
             if reply.kind == .crisis {
                 EmptyView()
             } else if reply.kind == .recall {
+                if let intro = reply.intro {
+                    Text(intro).font(.title2.weight(.semibold)).foregroundStyle(Theme.navy)
+                }
                 // Il «chi/quando» si dice una volta sola per ogni gruppo di frasi della stessa fonte.
                 ForEach(Array(reply.citations.enumerated()), id: \.offset) { i, c in
                     VStack(alignment: .leading, spacing: 8) {

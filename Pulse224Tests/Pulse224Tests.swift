@@ -411,3 +411,26 @@ struct DomandeSulRefertoTests {
         #expect(!quotes.contains { $0.folded.contains("dato reale") || $0.folded.contains("ecografia") || $0.folded.contains("digiuno") })
     }
 }
+
+@MainActor
+struct ConsiglioScrittoTests {
+    @Test func cosaMiHaConsigliatoDiMangiare() {
+        let store = AppStore()
+        let text = """
+        VISITA GASTROENTEROLOGICA
+        REFERTO:
+        Dieta di tipo mediterraneo
+        Masticare con cura .
+        Niente vino ed alcolici.
+        Pratichi attività fisica di tipo aerobico per almeno tre volte / settimana
+        """
+        _ = store.addDocument(name: "Foto di un foglio", analysis: DocumentReader.analyze(text), isSynthetic: false)
+        let r = AssistantEngine.reply(to: "Sono andato alla visita dal gastroenterologo qualche giorno fa, cosa devo mangiare, cosa mi ha consigliato?", store: store)
+        #expect(r.kind == .recall)
+        #expect(r.intro?.hasPrefix("Sull'alimentazione il medico ha scritto 3 indicazioni") == true)
+        let quotes = r.citations.map(\.quote)
+        #expect(quotes == ["Dieta di tipo mediterraneo", "Masticare con cura.", "Niente vino ed alcolici."])
+        // Un consiglio vero, senza nulla di scritto, resta rifiutato.
+        #expect(AssistantEngine.reply(to: "Mi consigli cosa mangiare?", store: AppStore()).kind == .safety)
+    }
+}

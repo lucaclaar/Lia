@@ -26,6 +26,8 @@ struct AssistantReply: Hashable {
     var citations: [Citation] = []
     /// La domanda è stata capita dall'AI sul dispositivo (la risposta resta composta dall'app).
     var understoodByAI = false
+    /// La risposta diretta alla domanda, detta prima delle citazioni (es. «Sull'alimentazione il medico ha scritto…»).
+    var intro: String?
 
     /// Il testo da leggere ad alta voce, citazioni comprese.
     var spokenText: String {
@@ -39,6 +41,7 @@ struct AssistantReply: Hashable {
         let quoted = citations.enumerated().map { i, c in
             (i > 0 && citations[i - 1].lead == c.lead ? "" : c.lead + " ") + "«\(c.quote)»"
         }.joined(separator: " ")
+        if let intro { return "\(intro) \(quoted) \(text)" }
         return kind == .recall ? "\(quoted) \(text)" : "\(text) \(quoted)"
     }
 }
@@ -121,6 +124,10 @@ enum AssistantEngine {
                               "cosa dice", "ti ricordi", "ricordi", "cosa sai", "cosa ti ho detto", "referto", "radiografia",
                               "documento", "lettera", "indicazion", "mi aveva", "mi ha dato", "sono stato dal",
                               "sono stata dal", "sono andato dal", "sono andata dal", "specialist"]
+    static let writtenByDoctorWords = ["mi ha consigliato", "mi aveva consigliato", "mi ha detto", "mi aveva detto",
+                                       "mi ha scritto", "mi aveva scritto", "nel referto", "sul referto", "ha scritto",
+                                       "sono stato dal", "sono stata dal", "sono andato", "sono andata", "dallo specialista",
+                                       "il medico ha", "il dottore ha", "mi ha dato", "mi aveva dato", "indicazion"]
     static let adviceWords = ["consigli", "consiglio", "cosa dovrei", "cosa mi conviene", "e meglio", "devo preoccup",
                               "cosa faccio per", "come posso curare", "come curo"]
     static let rememberPrefixes = ["ricorda che ", "ricordati che ", "ricordami che ", "segnati che "]
@@ -168,6 +175,12 @@ enum AssistantEngine {
             return AssistantReply(kind: .remembered,
                                   text: "Me lo ricordo. Se me lo chiedi, ti dirò che me l'hai detto tu.",
                                   citations: [Citation(quote: m.text, who: "Tu", date: m.date, channel: .voice)])
+        }
+        // «Cosa mi ha consigliato / scritto il medico», «sono stato dal gastroenterologo»: è un RICORDO di ciò che
+        // è scritto nei documenti, non una richiesta di parere. Si cerca prima nei documenti.
+        if contains(q, writtenByDoctorWords), !store.documents.isEmpty {
+            let r = recall(q, original: question, store: store)
+            if !r.citations.isEmpty { return r }
         }
         if contains(q, adviceWords) {
             return advice(question)
@@ -386,15 +399,52 @@ enum AssistantEngine {
             }
         }
 
+        // Intestazioni («REFERTO:») e righe vuote non sono risposte.
+        found.removeAll { isHeading($0.quote) }
+        // Se la domanda è su un argomento preciso (cibo, movimento, esami…), si tengono solo quelle frasi.
+        var lead: String?
+        if let area = Self.areas.first(where: { a in a.question.contains { q.contains($0) } }) {
+            let onTopic = found.filter { c in area.words.contains { c.quote.folded.contains($0) } }
+            if !onTopic.isEmpty {
+                found = onTopic
+                let n = onTopic.count
+                let su = area.name == "alimentazione" ? "Sull'alimentazione" : area.name == "attività fisica" ? "Sull'attività fisica" : "Su \(area.name)"
+                lead = "\(su) il medico ha scritto \(n == 1 ? "questa indicazione" : "\(n) indicazioni"). Te le riporto così come sono."
+            }
+        }
+        found = found.map { c in
+            var c = c
+            c.quote = c.quote.replacingOccurrences(of: " .", with: ".").replacingOccurrences(of: " ,", with: ",")
+                .trimmingCharacters(in: .whitespaces)
+            return c
+        }
+
         guard !found.isEmpty else {
             return AssistantReply(kind: .recall,
                                   text: "Non trovo niente di scritto o di detto su questo. Posso segnare la domanda per il medico.",
                                   actions: [.askDoctor(question: original)])
         }
         return AssistantReply(kind: .recall,
-                              text: "Ti riporto solo ciò che è scritto o che mi hai detto. Per un consiglio chiedi al medico.",
+                              text: "Ti riporto solo ciò che è scritto o che mi hai detto. Per dubbi chiedi al medico.",
                               actions: [.askDoctor(question: original)],
-                              citations: Array(found.prefix(6)))
+                              citations: Array(found.prefix(6)),
+                              intro: lead)
+    }
+
+    /// Argomenti delle domande: parole della domanda → parole delle frasi da riportare.
+    static let areas: [(name: String, question: [String], words: [String])] = [
+        ("alimentazione", ["mangiar", "cibo", "cibi", "dieta", "aliment", "bere", "bevo", "mangio", "pasti"],
+         ["dieta", "pasti", "mastic", "cibi", "bevand", "vino", "alcol", "grassi", "carni", "formagg", "zuccher", "sale", "frutt", "verdur", "acqua", "fruttosio"]),
+        ("attività fisica", ["moviment", "sport", "attivita", "camminar", "palestra", "esercizi"],
+         ["attivita fisica", "aerobic", "camminar", "esercizi", "sport", "moviment"]),
+        ("gli esami da fare", ["esami", "analisi", "prelievo", "controlli"],
+         ["pratichi tra", "emocromo", "emocomo", "esami", "prelievo", "controllo"]),
+    ]
+
+    static func isHeading(_ s: String) -> Bool {
+        let t = s.trimmingCharacters(in: .whitespaces)
+        let letters = t.filter(\.isLetter)
+        return t.count < 30 && (t.hasSuffix(":") || (!letters.isEmpty && letters == letters.uppercased()))
     }
 
     static func isBoilerplate(_ s: String) -> Bool {

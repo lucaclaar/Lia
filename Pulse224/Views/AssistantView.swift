@@ -370,6 +370,9 @@ private struct ExchangeView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(reply.kind == .emergency ? .red : Theme.primary)
                 }
+                if let intro = reply.intro {
+                    Text(intro).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                }
                 Text(reply.text)
                     .font(.body)
                     .fixedSize(horizontal: false, vertical: true)
