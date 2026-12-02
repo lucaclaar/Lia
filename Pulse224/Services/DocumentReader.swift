@@ -223,7 +223,8 @@ enum DocumentReader {
     static func isClinical(_ f: String) -> Bool {
         let labels = ["dati clinici", "sesso:", "allergie", "anamnesi", "comorbidita", "motivo di presentazione",
                       "esami di laboratorio del", "e.o.", "esame obiettivo", "fibroscan", "orientamento diagnostico",
-                      "diagnosi", "al controllo ecografico", "codice paziente", "codice referto", "valutazione:"]
+                      "diagnosi", "al controllo ecografico", "codice paziente", "codice referto", "valutazione:",
+                      "tipo esame", "data esame", "data di nascita", "eta:", "nome:", "terapia in atto"]
         return labels.contains { f.hasPrefix($0) || f.contains($0 + ":") || f.contains($0 + " :") }
     }
 

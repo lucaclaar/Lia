@@ -114,7 +114,9 @@ enum AssistantEngine {
                                 "cosa significa questo", "e alto", "e basso", "e troppo", "e preoccupante", 
                                 "che malattia", "perche mi fa", "mi gira la testa", "giramenti", "nausea",
                                 "tosse", "gonfi", "prurito", "macchia", "nodulo", "emoglobina", "creatinina", "trigliceridi",
-                                "battito", "tachicardia", "e benigno", "e maligno", "quanto vivo", "probabilita"]
+                                "battito", "tachicardia", "e benigno", "e maligno", "quanto vivo", "probabilita",
+                                "cosa vuol dire", "che cosa vuol dire", "sono alte", "sono alti", "sono bassi", "sono basse",
+                                "transaminas", "steatosi", "fegato", "fibroscan", "e grave", "che cos'e la", "che cos'e il"]
     static let doneWords = ["ho fatto", "fatto il", "fatto la", "ho ritirato", "ho recuperato", "ho prenotato",
                             "ho portato", "e fatto", "ho finito"]
     static let helpWords = ["aiut", "chiedi a", "chiedere a", "figlia", "figlio", "accompagn", "caregiver"]
@@ -182,6 +184,19 @@ enum AssistantEngine {
             let r = recall(q, original: question, store: store)
             if !r.citations.isEmpty { return r }
         }
+        // «Quando devo fare gli esami?»: la data dell'attività in agenda che corrisponde.
+        if contains(q, whenWords),
+           let item = bestMatch(q, in: store.sortedItems.filter { $0.kind == .attivita && $0.status != .fatto }),
+           item.date != nil {
+            return AssistantReply(kind: .info,
+                                  text: "«\(item.title)»: \(item.whenText). Ti avviso io quel giorno.",
+                                  sources: item.source.map { [$0] } ?? [], actions: [.openAgenda])
+        }
+        // Domande su un argomento (cibo, movimento, esami): si risponde con quello che il medico ha scritto.
+        if !store.documents.isEmpty, areas.contains(where: { a in a.question.contains { q.contains($0) } }) {
+            let r = recall(q, original: question, store: store)
+            if r.intro != nil { return r }
+        }
         if contains(q, adviceWords) {
             return advice(question)
         }
@@ -245,7 +260,19 @@ enum AssistantEngine {
 
     // MARK: - Risposte
 
+    /// Le cose da fare per la visita, più quelle nate da altri documenti (es. esami da un referto).
     static func tasksBeforeVisit(store: AppStore) -> AssistantReply {
+        var r = tasksForVisit(store: store)
+        let others = store.sortedItems.filter { $0.kind == .attivita && $0.status != .fatto && $0.visitID == nil && $0.date != nil }
+        guard !others.isEmpty else { return r }
+        let list = others.prefix(4).map { "\($0.title.lowercasedFirst) (\($0.whenText))" }.joined(separator: "; ")
+        r.text = r.text.replacingOccurrences(of: " Non ho trovato cose da fare nei tuoi documenti. Se hai un promemoria, caricalo e lo leggo.", with: "")
+            + " Dai tuoi documenti hai anche: \(list)."
+        if !r.actions.contains(.openAgenda) { r.actions.append(.openAgenda) }
+        return r
+    }
+
+    static func tasksForVisit(store: AppStore) -> AssistantReply {
         guard let visit = store.nextVisit, let date = visit.date else {
             return AssistantReply(kind: .info, text: "Non vedo visite in programma nei tuoi documenti.", actions: [.addDocument])
         }
@@ -404,12 +431,21 @@ enum AssistantEngine {
         // Se la domanda è su un argomento preciso (cibo, movimento, esami…), si tengono solo quelle frasi.
         var lead: String?
         if let area = Self.areas.first(where: { a in a.question.contains { q.contains($0) } }) {
-            let onTopic = found.filter { c in area.words.contains { c.quote.folded.contains($0) } }
+            // Tutte le frasi dei documenti su quell'argomento (non solo quelle con le parole della domanda).
+            var onTopic: [Citation] = []
+            for doc in docs {
+                for s in doc.sentences where area.words.contains(where: { s.folded.contains($0) })
+                    && !isBoilerplate(s) && !isHeading(s) && !DocumentReader.isTherapy(s.folded)
+                    && !DocumentReader.isClinical(s.folded) && !DocumentReader.isContactInfo(s.folded) {
+                    onTopic.append(Citation(quote: s, who: doc.author ?? "Documento", date: doc.date,
+                                            channel: .document(name: doc.name, id: doc.id)))
+                }
+            }
             if !onTopic.isEmpty {
                 found = onTopic
                 let n = onTopic.count
-                let su = area.name == "alimentazione" ? "Sull'alimentazione" : area.name == "attività fisica" ? "Sull'attività fisica" : "Su \(area.name)"
-                lead = "\(su) il medico ha scritto \(n == 1 ? "questa indicazione" : "\(n) indicazioni"). Te le riporto così come sono."
+                let su = area.name == "alimentazione" ? "Sull'alimentazione" : area.name == "attività fisica" ? "Sull'attività fisica" : "Sugli esami da fare"
+                lead = "\(su) il medico ha scritto " + (n == 1 ? "questa indicazione. Te la riporto così com'è." : "\(n) indicazioni. Te le riporto così come sono.")
             }
         }
         found = found.map { c in
@@ -427,7 +463,7 @@ enum AssistantEngine {
         return AssistantReply(kind: .recall,
                               text: "Ti riporto solo ciò che è scritto o che mi hai detto. Per dubbi chiedi al medico.",
                               actions: [.askDoctor(question: original)],
-                              citations: Array(found.prefix(6)),
+                              citations: Array(found.prefix(8)),
                               intro: lead)
     }
 
@@ -437,8 +473,8 @@ enum AssistantEngine {
          ["dieta", "pasti", "mastic", "cibi", "bevand", "vino", "alcol", "grassi", "carni", "formagg", "zuccher", "sale", "frutt", "verdur", "acqua", "fruttosio"]),
         ("attività fisica", ["moviment", "sport", "attivita", "camminar", "palestra", "esercizi"],
          ["attivita fisica", "aerobic", "camminar", "esercizi", "sport", "moviment"]),
-        ("gli esami da fare", ["esami", "analisi", "prelievo", "controlli"],
-         ["pratichi tra", "emocromo", "emocomo", "esami", "prelievo", "controllo"]),
+        ("gli esami da fare", ["quali esami", "che esami", "quali analisi", "che analisi"],
+         ["pratichi tra", "emocromo", "emocomo", "esami da", "prelievo"]),
     ]
 
     static func isHeading(_ s: String) -> Bool {
