@@ -393,3 +393,21 @@ struct RefertoSpecialisticoTests {
         #expect(!a.proposals.contains { $0.quote.folded.contains("bustin") || $0.quote.contains("valore") })
     }
 }
+
+@MainActor
+struct DomandeSulRefertoTests {
+    @Test func indicazioniDelGastroenterologo() {
+        let store = AppStore()
+        let text = """
+        VISITA GASTROENTEROLOGICA
+        Niente vino ed alcolici.
+        Pratichi attività fisica di tipo aerobico per almeno tre volte / settimana
+        Sotto controllo gastroenterologico
+        """
+        _ = store.addDocument(name: "Foto di un foglio", analysis: DocumentReader.analyze(text), isSynthetic: false)
+        let r = AssistantEngine.reply(to: "In precedenza sono stato dal gastroenterologo, quali sono le indicazioni che mi aveva dato?", store: store)
+        let quotes = r.citations.map(\.quote)
+        #expect(quotes.contains("Niente vino ed alcolici."))
+        #expect(!quotes.contains { $0.folded.contains("dato reale") || $0.folded.contains("ecografia") || $0.folded.contains("digiuno") })
+    }
+}

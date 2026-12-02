@@ -297,9 +297,12 @@ private struct VoiceTurnView: View {
             if reply.kind == .crisis {
                 EmptyView()
             } else if reply.kind == .recall {
-                ForEach(reply.citations, id: \.self) { c in
+                // Il «chi/quando» si dice una volta sola per ogni gruppo di frasi della stessa fonte.
+                ForEach(Array(reply.citations.enumerated()), id: \.offset) { i, c in
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(c.lead).font(.title3)
+                        if i == 0 || reply.citations[i - 1].lead != c.lead {
+                            Text(c.lead).font(.title3)
+                        }
                         CitationView(citation: c)
                     }
                 }

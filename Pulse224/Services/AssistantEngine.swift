@@ -36,7 +36,9 @@ struct AssistantReply: Hashable {
                 .replacingOccurrences(of: "112", with: "uno uno due")
         }
         guard !citations.isEmpty else { return text }
-        let quoted = citations.map { "\($0.lead) «\($0.quote)»" }.joined(separator: " ")
+        let quoted = citations.enumerated().map { i, c in
+            (i > 0 && citations[i - 1].lead == c.lead ? "" : c.lead + " ") + "«\(c.quote)»"
+        }.joined(separator: " ")
         return kind == .recall ? "\(quoted) \(text)" : "\(text) \(quoted)"
     }
 }
@@ -117,7 +119,8 @@ enum AssistantEngine {
                              "devo portare", "cosa porto", "cose da fare", "promemoria"]
     static let recallWords = ["cosa mi ha detto", "mi ha detto", "cosa ha detto", "cosa ha scritto", "cosa c'e scritto",
                               "cosa dice", "ti ricordi", "ricordi", "cosa sai", "cosa ti ho detto", "referto", "radiografia",
-                              "documento", "lettera"]
+                              "documento", "lettera", "indicazion", "mi aveva", "mi ha dato", "sono stato dal",
+                              "sono stata dal", "sono andato dal", "sono andata dal", "specialist"]
     static let adviceWords = ["consigli", "consiglio", "cosa dovrei", "cosa mi conviene", "e meglio", "devo preoccup",
                               "cosa faccio per", "come posso curare", "come curo"]
     static let rememberPrefixes = ["ricorda che ", "ricordati che ", "ricordami che ", "segnati che "]
@@ -340,7 +343,11 @@ enum AssistantEngine {
     static func recall(_ q: String, original: String, store: AppStore, extraTopics: [String] = []) -> AssistantReply {
         let stop: Set<String> = ["cosa", "mi", "ha", "detto", "scritto", "il", "lo", "la", "le", "sul", "sulla", "sui",
                                  "sullo", "del", "della", "medico", "dottore", "dottoressa", "ricordi", "ti", "che",
-                                 "di", "dice", "sai", "per", "con", "un", "una", "c", "e", "mio", "mia", "ho"]
+                                 "di", "dice", "sai", "per", "con", "un", "una", "c", "e", "mio", "mia", "ho",
+                                 "indicazioni", "indicazione", "indicato", "indicata", "aveva", "avevo", "dato", "dati",
+                                 "data", "quali", "quale", "sono", "stato", "stata", "precedenza", "prima", "quello",
+                                 "quella", "cose", "cosa", "detto", "dette", "scritte", "scritto", "consigli", "consigliato",
+                                 "fatto", "fare", "devo", "dovevo", "documento", "foglio", "visita", "volta", "ultima"]
         let topic = Set(q.split(whereSeparator: { !$0.isLetter }).map(String.init))
             .subtracting(stop).filter { $0.count > 3 }
             .union(extraTopics.map(\.folded).filter { !stop.contains($0) && $0.count > 3 })
@@ -350,10 +357,18 @@ enum AssistantEngine {
         }
         let mentionsDoctor = q.contains("medico") || q.contains("dottor")
 
+        // Se l'argomento (es. «gastroenterologo») compare in un documento, si risponde solo da quel documento,
+        // riportando anche le indicazioni scritte dal medico.
+        let wantsNotes = ["indicazion", "consigl", "detto", "scritto", "cosa devo"].contains { q.contains($0) }
+        let docs = store.documents.sorted(by: { $0.date > $1.date })
+        let focused = docs.filter { d in matches(d.name) || d.sentences.contains { !isBoilerplate($0) && matches($0) } }
+
         var found: [Citation] = []
-        for doc in store.documents.sorted(by: { $0.date < $1.date }) {
-            let docHit = matches(doc.name)
-            for s in doc.sentences where !isBoilerplate(s) && (matches(s) || (docHit && isActionLike(s))) {
+        for doc in (focused.isEmpty ? docs : focused) {
+            let docHit = !focused.isEmpty
+            for s in doc.sentences where !isBoilerplate(s) && (matches(s)
+                    || (docHit && (isActionLike(s) || (wantsNotes && DocumentReader.isIndication(s.folded))))) {
+                if DocumentReader.isContactInfo(s.folded) { continue }
                 // Farmaci, valori e diagnosi non si riportano in chat: restano nel documento, per il medico.
                 if DocumentReader.isTherapy(s.folded) || DocumentReader.isClinical(s.folded) { continue }
                 found.append(Citation(quote: s, who: doc.author ?? "Documento", date: doc.date,
@@ -379,12 +394,13 @@ enum AssistantEngine {
         return AssistantReply(kind: .recall,
                               text: "Ti riporto solo ciò che è scritto o che mi hai detto. Per un consiglio chiedi al medico.",
                               actions: [.askDoctor(question: original)],
-                              citations: Array(found.prefix(4)))
+                              citations: Array(found.prefix(6)))
     }
 
     static func isBoilerplate(_ s: String) -> Bool {
         let f = s.folded
         return f.contains("fittizi") || f.contains("per qualsiasi dubbio") || f.hasPrefix("esame:")
+            || f.contains("dato reale") || f.contains("dati reali") || f.contains("per la demo") || f.contains("pulse224")
     }
 
     static func isActionLike(_ s: String) -> Bool {
