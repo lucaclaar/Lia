@@ -1,0 +1,8 @@
+# Librerie e voce scaricate da scripts/fetch-voice.sh (licenze proprie, non nel repository)
+Vendor/
+Pulse224/PaolaVoice.bundle/
+# Xcode
+xcuserdata/
+DerivedData/
+/Lia.app/
+.DS_Store

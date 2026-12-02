@@ -1,0 +1,45 @@
+{
+  "sourceLanguage" : "it",
+  "strings" : {
+    "Cosa devo fare prima della visita con ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "it" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Cosa devo fare prima della visita con ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "Quando è la prossima visita con ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "it" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Quando è la prossima visita con ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "Segna un'attività come fatta con ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "it" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Segna un'attività come fatta con ${applicationName}"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
